@@ -764,6 +764,46 @@ namespace Avalonia.Controls.UnitTests.Primitives
         }
 
         [Fact]
+        public void Closing_Popup_Clears_Focus_When_Previously_Focused_Element_Is_Disabled()
+        {
+            using (CreateServicesWithFocus())
+            {
+                var target = new Button();
+                var otherButton = new Button();
+                var popupButton = new Button();
+                var popup = new Popup
+                {
+                    PlacementTarget = target,
+                    Child = popupButton
+                };
+
+                var window = PreparedWindow(new StackPanel { Children = { target, otherButton, popup } });
+
+                target.Focus();
+                popup.Open();
+
+                if (popup.Host is OverlayPopupHost host)
+                {
+                    host.Measure(Size.Infinity);
+                    host.Arrange(new Rect(host.DesiredSize));
+                }
+
+                Assert.True(popupButton.Focus());
+
+                target.IsEnabled = false;
+
+                popup.Close();
+
+                Assert.False(popupButton.IsFocused);
+                Assert.Null(KeyboardDevice.Instance!.FocusedElement);
+                Assert.Null(window.FocusManager.GetFocusedElement());
+
+                Assert.True(otherButton.Focus());
+                Assert.Same(otherButton, KeyboardDevice.Instance.FocusedElement);
+            }
+        }
+
+        [Fact]
         public void Prog_Close_Popup_NoLightDismiss_Doesnt_Move_Focus_To_PlacementTarget()
         {
             using (CreateServicesWithFocus())
