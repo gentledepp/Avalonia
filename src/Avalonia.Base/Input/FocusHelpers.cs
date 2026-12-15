@@ -33,7 +33,7 @@ namespace Avalonia.Input
             {
                 if (IsVisible(child))
                 {
-                    if (child.Focusable)
+                    if (IsFocusable(child))
                     {
                         hasFocusChildren = true;
                     }
@@ -50,6 +50,23 @@ namespace Avalonia.Input
             return hasFocusChildren;
         }
 
+        /// <summary>
+        /// Whether <paramref name="parent"/> has a descendant that Tab can land on: visible, focusable and a tab stop.
+        /// Unlike <see cref="CanHaveFocusableChildren"/>, a focusable element with IsTabStop=false does not count. (In
+        /// WinUI, where this code comes from, IsTabStop=false makes a control unfocusable, so there the two are the same.)
+        /// </summary>
+        public static bool CanHaveTabStopChildren(AvaloniaObject? parent)
+        {
+            foreach (var child in GetInputElementChildren(parent))
+            {
+                if (IsVisible(child)
+                    && (IsFocusable(child) && IsPotentialTabStop(child) || CanHaveTabStopChildren(child as AvaloniaObject)))
+                    return true;
+            }
+
+            return false;
+        }
+
         public static IInputElement? GetFocusParent(IInputElement? inputElement)
         {
             if (inputElement == null)
@@ -59,7 +76,7 @@ namespace Avalonia.Input
             {
                 var rootVisual = visual.VisualRoot;
                 if (inputElement != rootVisual)
-                    return visual.Parent as IInputElement;
+                    return visual.VisualParent as IInputElement;
             }
 
             return null;
@@ -81,10 +98,22 @@ namespace Avalonia.Input
             return false;
         }
 
+        /// <summary>
+        /// Whether keyboard navigation can move the focus to the element. A disabled element is never a target, even
+        /// with <see cref="InputElement.AllowFocusWhenDisabled"/> (which lets it keep or get focus otherwise).
+        /// </summary>
         internal static bool IsFocusable(IInputElement? element)
         {
-            return element?.Focusable ?? false;
+            return element is not null && element.Focusable && element.IsEffectivelyEnabled;
         }
+
+        /// <summary>
+        /// Whether keyboard navigation (Tab, arrow keys, <see cref="IFocusManager.TryMoveFocus"/>) may move focus to the
+        /// element: it can get focus (<see cref="FocusManager.CanFocus"/>) and it is enabled, even with
+        /// <see cref="InputElement.AllowFocusWhenDisabled"/>.
+        /// </summary>
+        internal static bool CanNavigateTo(IInputElement element) =>
+            element.IsEffectivelyEnabled && FocusManager.CanFocus(element);
 
         internal static bool CanHaveChildren(IInputElement? element)
         {

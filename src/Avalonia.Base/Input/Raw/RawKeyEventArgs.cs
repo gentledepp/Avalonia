@@ -42,5 +42,7 @@ namespace Avalonia.Input.Raw
         public KeyDeviceType KeyDeviceType { get; set; }
 
         public string? KeySymbol { get; set; }
+
+        internal bool IsInputPaneOpen { get; set; }
     }
 }

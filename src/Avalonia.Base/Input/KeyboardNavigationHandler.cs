@@ -106,7 +106,8 @@ namespace Avalonia.Input
         {
             var next = GetNextPrivate(element, _owner, direction, deviceType);
 
-            if (next != null)
+            // An XYFocus override is returned without checking that focus can move there.
+            if (next != null && FocusHelpers.CanNavigateTo(next))
             {
                 var method = direction == NavigationDirection.Next ||
                              direction == NavigationDirection.Previous ?

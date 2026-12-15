@@ -925,6 +925,68 @@ namespace Avalonia.Base.UnitTests.Input
         }
 
         [Fact]
+        public void Get_First_Focusable_Element_Skips_Panel_With_Only_Non_Tab_Stops()
+        {
+            using (UnitTestApplication.Start(TestServices.RealFocus))
+            {
+                var target = new Button { Content = "target" };
+                var container = new StackPanel
+                {
+                    Children =
+                    {
+                        new StackPanel { Children = { new Button { IsTabStop = false, Content = "info" } } },
+                        new StackPanel { Children = { target, new Button { Content = "2" } } }
+                    }
+                };
+                var root = new TestRoot { Child = container };
+
+                Assert.Same(target, FocusManager.FindFirstFocusableElement(container));
+                Assert.Same(target, (root.FocusManager as FocusManager)?.FindFirstFocusableElement());
+            }
+        }
+
+        [Fact]
+        public void Get_Last_Focusable_Element_Skips_Panel_With_Only_Non_Tab_Stops()
+        {
+            using (UnitTestApplication.Start(TestServices.RealFocus))
+            {
+                var target = new Button { Content = "target" };
+                var container = new StackPanel
+                {
+                    Children =
+                    {
+                        new StackPanel { Children = { new Button { Content = "1" }, target } },
+                        new StackPanel { Children = { new Button { IsTabStop = false, Content = "info" } } }
+                    }
+                };
+                var root = new TestRoot { Child = container };
+
+                Assert.Same(target, FocusManager.FindLastFocusableElement(container));
+                Assert.Same(target, (root.FocusManager as FocusManager)?.FindLastFocusableElement());
+            }
+        }
+
+        [Fact]
+        public void Get_First_Focusable_Element_Finds_Tab_Stop_Inside_Non_Tab_Stop()
+        {
+            using (UnitTestApplication.Start(TestServices.RealFocus))
+            {
+                var target = new Button { Content = "target" };
+                var container = new StackPanel
+                {
+                    Children =
+                    {
+                        new StackPanel { Children = { new TextBlock { Text = "title" } } },
+                        new StackPanel { IsTabStop = false, Children = { target } }
+                    }
+                };
+                _ = new TestRoot { Child = container };
+
+                Assert.Same(target, FocusManager.FindFirstFocusableElement(container));
+            }
+        }
+
+        [Fact]
         public void Can_Get_Next_Element()
         {
             using (UnitTestApplication.Start(TestServices.RealFocus))

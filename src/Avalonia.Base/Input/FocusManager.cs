@@ -23,6 +23,13 @@ namespace Avalonia.Input
         private static readonly AttachedProperty<IInputElement> FocusedElementProperty =
             AvaloniaProperty.RegisterAttached<FocusManager, StyledElement, IInputElement>("FocusedElement");
 
+        /// <summary>
+        /// Tracks whether the element in <see cref="FocusedElementProperty"/> showed a focus visual,
+        /// so that restoring focus to the scope (e.g. when its window is activated again) keeps that state, like WinUI.
+        /// </summary>
+        private static readonly AttachedProperty<bool> FocusedElementIsFocusVisibleProperty =
+            AvaloniaProperty.RegisterAttached<FocusManager, StyledElement, bool>("FocusedElementIsFocusVisible");
+
         private StyledElement? _focusRoot;
 
         /// <summary>
@@ -108,18 +115,21 @@ namespace Avalonia.Input
             KeyboardDevice keyboardDevice,
             IInputElement element,
             NavigationMethod method,
-            KeyModifiers keyModifiers)
+            KeyModifiers keyModifiers,
+            bool? isFocusVisible = null)
         {
             if (!CanFocus(element))
                 return false;
 
-            keyboardDevice.SetFocusedElement(element, method, keyModifiers);
+            keyboardDevice.SetFocusedElement(element, method, keyModifiers, true, isFocusVisible);
 
             if (keyboardDevice.FocusedElement is { } effectivelyFocusedElement)
             {
                 if (GetFocusScope(effectivelyFocusedElement) is { } scope)
                 {
                     scope.SetValue(FocusedElementProperty, effectivelyFocusedElement);
+                    scope.SetValue(FocusedElementIsFocusVisibleProperty,
+                        (effectivelyFocusedElement as InputElement)?.IsFocusVisible == true);
                     _focusRoot = GetFocusRoot(scope);
                 }
 
@@ -163,7 +173,11 @@ namespace Avalonia.Input
 
             if (GetFocusedElement(scope) is { } focused)
             {
-                Focus(focused);
+                // Keep the focus visual state the element had before, instead of deciding it
+                // from the most recent input, which may not have reached the application
+                // (e.g. Alt+Tab or a click on the title bar).
+                var isFocusVisible = (scope as StyledElement)?.GetValue(FocusedElementIsFocusVisibleProperty) == true;
+                FocusCore(keyboardDevice, focused, NavigationMethod.Unspecified, KeyModifiers.None, isFocusVisible);
             }
             else if (scope is IInputElement scopeElement && CanFocus(scopeElement))
             {
@@ -184,8 +198,19 @@ namespace Avalonia.Input
         [PrivateApi]
         public void RemoveFocusRoot(IFocusScope scope)
         {
-            if (scope == _focusRoot)
-                Focus(null);
+            if (scope != _focusRoot)
+                return;
+
+            // Focus may already have moved to another root: on Windows, the owner of a closing dialog
+            // is activated (and restores its focus) before the dialog is destroyed. Don't clear that.
+            if (Current is { } current && GetFocusScope(current) is { } currentScope &&
+                GetFocusRoot(currentScope) is { } currentRoot && currentRoot != _focusRoot)
+            {
+                _focusRoot = null;
+                return;
+            }
+
+            Focus(null);
         }
 
         [PrivateApi]
@@ -222,7 +247,14 @@ namespace Avalonia.Input
         /// </summary>
         /// <param name="e">The element.</param>
         /// <returns>True if the element can be focused.</returns>
-        internal static bool CanFocus(IInputElement e) => e.Focusable && e.IsEffectivelyEnabled && IsVisible(e);
+        internal static bool CanFocus(IInputElement e) => e.Focusable && CanHoldFocusInEnabledState(e) && IsVisible(e);
+
+        /// <summary>
+        /// Checks if the specified element's enabled state allows it to hold focus: it is enabled, or
+        /// <see cref="InputElement.AllowFocusWhenDisabled"/> is set.
+        /// </summary>
+        internal static bool CanHoldFocusInEnabledState(IInputElement e) =>
+            e is InputElement ie ? ie.CanHoldFocusInEnabledState : e.IsEffectivelyEnabled;
 
         private static bool CanPointerFocus(IInputElement e, PointerEventArgs ev)
         {
@@ -472,7 +504,8 @@ namespace Avalonia.Input
                 {
                     if (FocusHelpers.IsVisible(child))
                     {
-                        var hasFocusableChildren = FocusHelpers.CanHaveFocusableChildren(child as AvaloniaObject);
+                        // only a container Tab can enter: one with just non-tab-stops would end the search with nothing found
+                        var hasFocusableChildren = FocusHelpers.CanHaveTabStopChildren(child as AvaloniaObject);
                         if (FocusHelpers.IsPotentialTabStop(child))
                         {
                             if (focusCandidate == null && (FocusHelpers.IsFocusable(child) || hasFocusableChildren))
@@ -528,7 +561,8 @@ namespace Avalonia.Input
                 {
                     if (FocusHelpers.IsVisible(child))
                     {
-                        var hasFocusableChildren = FocusHelpers.CanHaveFocusableChildren(child as AvaloniaObject);
+                        // only a container Tab can enter: one with just non-tab-stops would end the search with nothing found
+                        var hasFocusableChildren = FocusHelpers.CanHaveTabStopChildren(child as AvaloniaObject);
                         if (FocusHelpers.IsPotentialTabStop(child))
                         {
                             if (lastFocus == null && (FocusHelpers.IsFocusable(child) || hasFocusableChildren))
@@ -1163,7 +1197,9 @@ namespace Avalonia.Input
                 _xyFocus.SetManifoldsFromBounds(xYFocusOptions.FocusHintRectangle ?? default);
             }
 
-            if (FindNextFocus(focusedElement, direction, xYFocusOptions, false) is { } nextFocusedElement)
+            // An XYFocus override is returned without checking that focus can move there.
+            if (FindNextFocus(focusedElement, direction, xYFocusOptions, false) is { } nextFocusedElement &&
+                FocusHelpers.CanNavigateTo(nextFocusedElement))
             {
                 focusChanged = nextFocusedElement.Focus();
 

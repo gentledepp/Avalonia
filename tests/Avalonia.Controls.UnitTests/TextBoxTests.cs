@@ -388,6 +388,36 @@ namespace Avalonia.Controls.UnitTests
             }
         }
 
+        [Theory]
+        [InlineData(Key.Delete)]
+        [InlineData(Key.Back)]
+        public void Control_Shift_Delete_And_Backspace_Are_Not_Handled(Key key)
+        {
+            using (UnitTestApplication.Start(Services))
+            {
+                var textBox = new TextBox
+                {
+                    Template = CreateTemplate(),
+                    Text = "First Second Third",
+                    CaretIndex = 6,
+                };
+
+                textBox.ApplyTemplate();
+
+                var args = RaiseKeyEvent(textBox, key, KeyModifiers.Control | KeyModifiers.Shift);
+
+                Assert.False(args.Handled);
+                Assert.Equal("First Second Third", textBox.Text);
+                Assert.Equal(6, textBox.CaretIndex);
+
+                // Without Shift the word is still deleted.
+                args = RaiseKeyEvent(textBox, key, KeyModifiers.Control);
+
+                Assert.True(args.Handled);
+                Assert.Equal(key == Key.Delete ? "First Third" : "Second Third", textBox.Text);
+            }
+        }
+
         [Fact]
         public void Setting_SelectionStart_To_SelectionEnd_Sets_CaretPosition_To_SelectionStart()
         {
