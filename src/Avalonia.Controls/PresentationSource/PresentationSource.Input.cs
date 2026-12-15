@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using Avalonia.Controls.Platform;
 using Avalonia.Diagnostics;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -25,7 +26,11 @@ internal partial class PresentationSource
         {
             var hitTestElement = RootElement.InputHitTest(pointerArgs.Position, enabledElementsOnly: false);
 
-            pointerArgs.InputHitTestResult = (hitTestElement, FirstEnabledAncestor(hitTestElement));
+            pointerArgs.InputHitTestResult = (hitTestElement, RawInputHelpers.GetFirstEnabledAncestorOrSelf(hitTestElement));
+        }
+        else if (e is RawKeyEventArgs keyArgs)
+        {
+            keyArgs.IsInputPaneOpen = PlatformImpl?.TryGetFeature<IInputPane>()?.State == InputPaneState.Open;
         }
 
         _inputManager?.ProcessInput(e);
@@ -45,17 +50,6 @@ internal partial class PresentationSource
                 this,
                 "PlatformImpl is null, couldn't handle input.");
         }
-    }
-    
-    
-    private static IInputElement? FirstEnabledAncestor(IInputElement? hitTestElement)
-    {
-        var candidate = hitTestElement;
-        while (candidate?.IsEffectivelyEnabled == false)
-        {
-            candidate = (candidate as Visual)?.VisualParent as IInputElement;
-        }
-        return candidate;
     }
     
     public InputElement FocusRoot { get; }

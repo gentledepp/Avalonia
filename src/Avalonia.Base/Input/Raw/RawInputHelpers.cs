@@ -4,6 +4,17 @@ namespace Avalonia.Input
 {
     internal static class RawInputHelpers
     {
+        /// <summary>
+        /// Gets the element that receives input meant for <paramref name="element"/>: the element itself
+        /// or, if it's disabled, its first enabled visual ancestor.
+        /// </summary>
+        public static IInputElement? GetFirstEnabledAncestorOrSelf(IInputElement? element)
+        {
+            while (element is { IsEffectivelyEnabled: false })
+                element = (element as Visual)?.VisualParent as IInputElement;
+            return element;
+        }
+
         public static KeyModifiers ToKeyModifiers(this RawInputModifiers modifiers) =>
             (KeyModifiers)(modifiers & RawInputModifiers.KeyboardMask);
 

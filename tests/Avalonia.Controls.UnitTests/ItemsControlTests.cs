@@ -795,6 +795,25 @@ namespace Avalonia.Controls.UnitTests
         }
 
         [Fact]
+        public void FindNextElement_Moves_Between_Focusable_Contents_Of_Item_Containers()
+        {
+            using var app = Start();
+            var target = CreateTarget(
+                itemsSource: new[] { "a", "b", "c" },
+                itemTemplate: new FuncDataTemplate<string>((_, _) => new Border { Focusable = true }));
+            var rows = target.GetRealizedContainers()
+                .Select(c => Assert.IsType<Border>(((ContentPresenter)c).Child))
+                .ToList();
+            var focusManager = ((IInputRoot)target.VisualRoot!).FocusManager!;
+
+            rows[0].Focus();
+            Assert.Same(rows[1], focusManager.FindNextElement(NavigationDirection.Next));
+
+            rows[2].Focus();
+            Assert.Same(rows[1], focusManager.FindNextElement(NavigationDirection.Previous));
+        }
+
+        [Fact]
         public void Detaching_Then_Reattaching_To_Logical_Tree_Twice_Does_Not_Throw()
         {
             // # Issue 3487

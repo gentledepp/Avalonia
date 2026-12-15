@@ -124,8 +124,16 @@ namespace Avalonia.Input.TextInput
             if (_visualRoot != null)
                 InputMethod.RemoveTextInputMethodClientRequeryRequestedHandler(_visualRoot,
                     TextInputMethodClientRequeryRequested);
-            
+
+            if (_focusedElement is InputElement oldFocused)
+                oldFocused.PropertyChanged -= OnFocusedElementPropertyChanged;
+
             _focusedElement = element;
+
+            // With AllowFocusWhenDisabled the focused element can be disabled and enabled again while it keeps focus:
+            // a disabled element must not have a client, an enabled one gets it back.
+            if (_focusedElement is InputElement newFocused)
+                newFocused.PropertyChanged += OnFocusedElementPropertyChanged;
 
             _visualRoot = (element as Visual)?.VisualRoot as Interactive;
             if (_visualRoot != null)
@@ -145,6 +153,12 @@ namespace Avalonia.Input.TextInput
             TryFindAndApplyClient();
         }
 
+        private void OnFocusedElementPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == InputElement.IsEffectivelyEnabledProperty && ReferenceEquals(sender, _focusedElement))
+                TryFindAndApplyClient();
+        }
+
         private void TextInputMethodClientRequeryRequested(object? sender, RoutedEventArgs e)
         {
             if (_im != null)
@@ -154,6 +168,7 @@ namespace Avalonia.Input.TextInput
         private void TryFindAndApplyClient()
         {
             if (_focusedElement is not InputElement focused ||
+                !focused.IsEffectivelyEnabled ||
                 _im == null ||
                 !InputMethod.GetIsInputMethodEnabled(focused))
             {

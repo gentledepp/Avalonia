@@ -77,6 +77,12 @@ namespace Avalonia.Input
             KeyboardNavigation.IsTabStopProperty.AddOwner<InputElement>();
 
         /// <summary>
+        /// Defines the <see cref="AllowFocusWhenDisabled"/> property.
+        /// </summary>
+        public static readonly StyledProperty<bool> AllowFocusWhenDisabledProperty =
+            AvaloniaProperty.Register<InputElement, bool>(nameof(AllowFocusWhenDisabled), inherits: true);
+
+        /// <summary>
         /// Defines the <see cref="GotFocus"/> event.
         /// </summary>
         public static readonly RoutedEvent<FocusChangedEventArgs> GotFocusEvent =
@@ -467,6 +473,12 @@ namespace Avalonia.Input
         }
 
         /// <summary>
+        /// Gets a value indicating whether the element is focused and shows a focus visual
+        /// (the <c>:focus-visible</c> pseudo-class).
+        /// </summary>
+        internal bool IsFocusVisible => _isFocusVisible;
+
+        /// <summary>
         /// Gets or sets a value indicating whether the control is considered for hit testing.
         /// </summary>
         public bool IsHitTestVisible
@@ -511,6 +523,25 @@ namespace Avalonia.Input
             set => SetValue(IsTabStopProperty, value);
         }
 
+        /// <summary>
+        /// Gets or sets a value indicating whether the control can keep and receive keyboard focus
+        /// while it is disabled.
+        /// </summary>
+        /// <remarks>
+        /// By default, a focused control loses focus when it becomes disabled (for example a button
+        /// whose command reports CanExecute = false while it runs). When this property is true, the
+        /// control keeps focus, focus can be restored to it (for example when a popup or dialog
+        /// closes) and <see cref="Focus"/> succeeds. A disabled control never receives keyboard or
+        /// text input: key events are raised on its first enabled ancestor instead. Disabled controls
+        /// are skipped by keyboard navigation.
+        /// This property is inherited, so it can be set once on a window.
+        /// </remarks>
+        public bool AllowFocusWhenDisabled
+        {
+            get => GetValue(AllowFocusWhenDisabledProperty);
+            set => SetValue(AllowFocusWhenDisabledProperty, value);
+        }
+
         /// <inheritdoc/>
         public bool IsEffectivelyEnabled
         {
@@ -519,14 +550,14 @@ namespace Avalonia.Input
             {
                 SetAndRaise(IsEffectivelyEnabledProperty, ref _isEffectivelyEnabled, value);
                 PseudoClasses.Set(":disabled", !value);
-
-                if (!IsEffectivelyEnabled && FocusManager.GetFocusManager(this) is { } focusManager
-                    && Equals(focusManager.GetFocusedElement(), this))
-                {
-                    focusManager.Focus(null);
-                }
+                ClearFocusIfItCannotBeHeld();
             }
         }
+
+        /// <summary>
+        /// Gets a value indicating whether the element can hold keyboard focus in its current enabled state.
+        /// </summary>
+        internal bool CanHoldFocusInEnabledState => IsEffectivelyEnabled || AllowFocusWhenDisabled;
 
         /// <summary>
         /// Gets or sets a value that determines the order in which elements receive focus when the
@@ -596,7 +627,7 @@ namespace Avalonia.Input
         private void OnGotFocusCore(FocusChangedEventArgs e)
         {
             var isFocused = e.Source == this;
-            _isFocusVisible = isFocused && (e.NavigationMethod == NavigationMethod.Directional || e.NavigationMethod == NavigationMethod.Tab);
+            _isFocusVisible = isFocused && e.IsFocusVisible;
             IsFocused = isFocused;
             OnGotFocus(e);
         }
@@ -985,6 +1016,10 @@ namespace Avalonia.Input
             {
                 PseudoClasses.Set(":focus-within", change.GetNewValue<bool>());
             }
+            else if (change.Property == AllowFocusWhenDisabledProperty)
+            {
+                ClearFocusIfItCannotBeHeld();
+            }
             else if (change.Property == IsVisibleProperty)
             {
                 if (!change.GetNewValue<bool>() && IsKeyboardFocusWithin && FocusManager.GetFocusManager(this) is { } focusManager)
@@ -998,6 +1033,15 @@ namespace Avalonia.Input
                         focusManager.Focus(null);
                     }
                 }
+            }
+        }
+
+        private void ClearFocusIfItCannotBeHeld()
+        {
+            if (!CanHoldFocusInEnabledState && FocusManager.GetFocusManager(this) is { } focusManager
+                && Equals(focusManager.GetFocusedElement(), this))
+            {
+                focusManager.Focus(null);
             }
         }
 

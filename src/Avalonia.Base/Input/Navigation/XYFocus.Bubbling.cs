@@ -22,7 +22,7 @@ public partial class XYFocus
 
             if (overrideElement != null)
             {
-                if ((!ignoreFocusabililty && !FocusManager.CanFocus(overrideElement)))
+                if (!ignoreFocusabililty && !FocusHelpers.CanNavigateTo(overrideElement))
                     return null;
 
                 // If an override was specified but it is located outside the searchRoot, don't use it as the candidate.

@@ -206,6 +206,69 @@ public class KeyboardNavigationTests_XY : ScopedTestBase
     }
     
     [Fact]
+    public void XY_Directional_Override_Discarded_If_Disabled_Even_With_AllowFocusWhenDisabled()
+    {
+        using var _ = UnitTestApplication.Start(TestServices.FocusableWindow);
+
+        var right = new Button { IsEnabled = false };
+        var center = new Button
+        {
+            [XYFocus.RightProperty] = right
+        };
+        var window = new Window
+        {
+            AllowFocusWhenDisabled = true,
+            [XYFocus.NavigationModesProperty] = XYFocusNavigationModes.Enabled,
+            Content = new Canvas
+            {
+                Children =
+                {
+                    right, center
+                }
+            }
+        };
+        window.Show();
+
+        // The disabled override can still get focus programmatically, but not by keyboard navigation.
+        Assert.True(right.Focus());
+
+        Assert.True(center.Focus());
+        Assert.False(new KeyboardNavigationHandler().Move(center, NavigationDirection.Right));
+        Assert.False(window.FocusManager!.TryMoveFocus(NavigationDirection.Right));
+        Assert.True(center.IsFocused);
+    }
+
+    [Fact]
+    public void Disabled_Bubbled_XY_Directional_Override_Is_Skipped_With_AllowFocusWhenDisabled()
+    {
+        using var _ = UnitTestApplication.Start(TestServices.FocusableWindow);
+
+        // [ [ CURRENT ] CANDIDATE ] with XYFocus.Right on the inner panel pointing to a disabled button.
+        var current = new Button();
+        var candidate = new Button();
+        var disabledOverride = new Button { IsEnabled = false };
+        var parent = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Children = { current },
+            [XYFocus.RightProperty] = disabledOverride,
+        };
+        var window = new Window
+        {
+            AllowFocusWhenDisabled = true,
+            [XYFocus.NavigationModesProperty] = XYFocusNavigationModes.Enabled,
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children = { parent, candidate, disabledOverride }
+            }
+        };
+        window.Show();
+
+        Assert.Same(candidate, KeyboardNavigationHandler.GetNext(current, NavigationDirection.Right));
+    }
+
+    [Fact]
     public void XY_Directional_Override_Discarded_If_Not_Part_Of_The_Same_Root()
     {
         using var _ = UnitTestApplication.Start(TestServices.FocusableWindow);

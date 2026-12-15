@@ -480,7 +480,7 @@ namespace Avalonia.Controls
         {
             _subscriptionsOnOpen.Clear();
 
-            if(IsEditable && CanFocus(this))
+            if(IsEditable && FocusManager.CanFocus(this))
             {
                 Focus();
             }

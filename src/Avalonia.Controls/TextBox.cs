@@ -993,7 +993,7 @@ namespace Avalonia.Controls
 
             _imClient.SetPresenter(_presenter, this);
 
-            if (IsFocused)
+            if (IsFocused && IsEffectivelyEnabled)
             {
                 _presenter?.ShowCaret();
             }
@@ -1005,7 +1005,7 @@ namespace Avalonia.Controls
 
             if (_presenter != null)
             {
-                if (IsFocused)
+                if (IsFocused && IsEffectivelyEnabled)
                 {
                     _presenter.ShowCaret();
                 }
@@ -1075,6 +1075,14 @@ namespace Avalonia.Controls
             {
                 UpdateCommandStates();
             }
+            else if (change.Property == IsEffectivelyEnabledProperty && IsFocused)
+            {
+                // A disabled TextBox can keep focus (AllowFocusWhenDisabled) but doesn't accept input.
+                if (change.GetNewValue<bool>())
+                    _presenter?.ShowCaret();
+                else
+                    _presenter?.HideCaret();
+            }
             else if (change.Property == CaretIndexProperty)
             {
                 OnCaretIndexChanged(change);
@@ -1142,7 +1150,8 @@ namespace Avalonia.Controls
 
             _imClient.SetPresenter(_presenter, this);
 
-            _presenter?.ShowCaret();
+            if (IsEffectivelyEnabled)
+                _presenter?.ShowCaret();
 
             if (SelectionStart != SelectionEnd)
                 _presenter?.TextSelectionHandleCanvas?.Show();
@@ -1561,6 +1570,8 @@ namespace Avalonia.Controls
             {
                 // It's not secure to rely on password field content when moving.
                 bool hasWholeWordModifiers = modifiers.HasAllFlags(keymap.WholeWordTextActionModifiers) && !IsPasswordBox;
+                // Deleting by word is Ctrl+Delete / Ctrl+Backspace only, no shift
+                bool isShiftedWholeWordModifiers = modifiers.HasAllFlags(keymap.WholeWordTextActionModifiers | KeyModifiers.Shift);
                 switch (e.Key)
                 {
                     case Key.Left:
@@ -1600,6 +1611,8 @@ namespace Avalonia.Controls
                         break;
 
                     case Key.Back:
+                        if (isShiftedWholeWordModifiers)
+                            break;
                         if (!IsReadOnly)
                         {
                             SnapshotUndoRedo();
@@ -1652,6 +1665,8 @@ namespace Avalonia.Controls
                         break;
 
                     case Key.Delete:
+                        if (isShiftedWholeWordModifiers)
+                            break;
                         if (!IsReadOnly)
                         {
                             SnapshotUndoRedo();

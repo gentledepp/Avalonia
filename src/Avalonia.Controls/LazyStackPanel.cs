@@ -47,6 +47,10 @@ namespace Avalonia.Controls
         private Control? _focusedElement;
         private object? _focusedItem;
         private int _focusedIndex = -1;
+        // Rows that GetControl realized outside the realized range, off the screen, so that keyboard navigation can
+        // look at them without scrolling (as Compose's lazy lists). The next layout or collection change releases
+        // them; one that took the focus stays as the focused row.
+        private readonly Dictionary<int, (Control Container, object? Item)> _probes = new();
         private int _firstRealizedIndex = -1;
         private double _firstRealizedTop;
         private int _lastRealizedIndex = -1;
@@ -402,10 +406,10 @@ namespace Avalonia.Controls
                 return true;
             }
 
-            if (container == _focusedElement || index >= 0 && IsRequestQueued)
+            if (container == _focusedElement || index >= 0 && (IsRequestQueued || _probes.ContainsKey(index)))
             {
-                // The focused row outside the realized range; or a layout that could not run (the positions
-                // are old), as the index of the row.
+                // The focused row outside the realized range; a probed row (it has no position yet); or a layout
+                // that could not run (the positions are old), as the index of the row.
                 RequestIndex(index < _anchorIndex ? ScrollRequest.IndexTop : ScrollRequest.IndexBottom, index);
                 return true;
             }
@@ -536,7 +540,9 @@ namespace Avalonia.Controls
             {
                 if (!realized.TryGetValue(index, out var c))
                 {
-                    if (!old.Remove(index, out c))
+                    if (_probes.Remove(index, out var probe))
+                        c = probe.Container;
+                    else if (!old.Remove(index, out c))
                         c = GetContainer(items[index], index);
                     c.Measure(new Size(width, double.PositiveInfinity));
                     realized[index] = c;
@@ -634,6 +640,9 @@ namespace Avalonia.Controls
                     RecycleContainer(c);
             }
 
+            // The probed rows that the new range did not take.
+            ReleaseProbes();
+
             _realized = realized;
             _realizedItems.Clear();
 
@@ -698,6 +707,9 @@ namespace Avalonia.Controls
         protected override void OnItemsChanged(IReadOnlyList<object?> items, NotifyCollectionChangedEventArgs e)
         {
             base.OnItemsChanged(items, e);
+
+            // With their old indexes and items, before UpdateFocusedIndex moves the focused row.
+            ReleaseProbes();
 
             // The anchor first: a Reset that removed the anchor item uses the old rows' screen positions.
             _recyclePool.OnItemsChanged(items, e);
@@ -911,7 +923,64 @@ namespace Avalonia.Controls
                     toIndex = 0;
             }
 
-            return ScrollIntoView(toIndex);
+            if (_isInLayout || toIndex < 0 || toIndex >= count)
+                return null;
+
+            // Without scrolling: the focus brings the row into view.
+            if (_realized.TryGetValue(toIndex, out var realized))
+                return realized;
+            if (toIndex == _focusedIndex && _focusedElement is { } focused)
+                return focused;
+            if (_probes.TryGetValue(toIndex, out var probe))
+                return probe.Container;
+
+            // A walk needs only the row it comes from: the pool reuses the others' containers.
+            RecycleProbesExcept(fromControl);
+            return Probe(toIndex);
+        }
+
+        private void RecycleProbesExcept(Control? keep)
+        {
+            foreach (var (index, (container, _)) in _probes.ToList())
+            {
+                if (container != keep && !IsFocusedElement(container))
+                {
+                    _probes.Remove(index);
+                    RecycleContainer(container);
+                }
+            }
+        }
+
+        // Realizes the row at index outside the realized range, off the screen, until the next layout.
+        private Control Probe(int index)
+        {
+            var item = Items[index];
+            var container = GetContainer(item, index);
+            var width = Bounds.Width;
+            container.Measure(new Size(width, double.PositiveInfinity));
+
+            var height = container.DesiredSize.Height;
+            var y = index > _lastRealizedIndex ?
+                Math.Max(_lastRealizedBottom, _viewport.Height) :
+                Math.Min(_firstRealizedTop, 0) - height;
+            container.Arrange(new Rect(0, y, width, height));
+
+            _probes[index] = (container, item);
+            InvalidateMeasure();
+            return container;
+        }
+
+        // Before the indexes change, or at the end of a measure: a probed row that has the focus becomes the
+        // focused row, the others go to the pool.
+        private void ReleaseProbes()
+        {
+            foreach (var (index, (container, item)) in _probes)
+            {
+                if (!TryKeepFocused(container, index, item))
+                    RecycleContainer(container);
+            }
+
+            _probes.Clear();
         }
 
         // In index order, as the VSP.
@@ -924,6 +993,8 @@ namespace Avalonia.Controls
                 return _focusedElement;
             if (_realized.TryGetValue(index, out var realized))
                 return realized;
+            if (_probes.TryGetValue(index, out var probe))
+                return probe.Container;
 
             // As the VSP: a Control item scrolled out is a hidden child, not prepared again when it comes back. The
             // selection must still reach it.
@@ -941,6 +1012,12 @@ namespace Avalonia.Controls
             foreach (var (index, c) in _realized)
             {
                 if (c == container)
+                    return index;
+            }
+
+            foreach (var (index, probe) in _probes)
+            {
+                if (probe.Container == container)
                     return index;
             }
 
@@ -1287,7 +1364,10 @@ namespace Avalonia.Controls
         }
 
         // Keeps a container that leaves the realized range when it has the focus.
-        private bool TryKeepFocused(Control container, int index)
+        // Called in the measure, before any change: the index is valid in Items.
+        private bool TryKeepFocused(Control container, int index) => TryKeepFocused(container, index, Items[index]);
+
+        private bool TryKeepFocused(Control container, int index, object? item)
         {
             if (container == _focusedElement)
                 return true;
@@ -1297,8 +1377,7 @@ namespace Avalonia.Controls
             RecycleFocusedElement();
             _focusedElement = container;
             _focusedIndex = index;
-            // Called in the measure, before any change: the index is valid in Items.
-            _focusedItem = Items[index];
+            _focusedItem = item;
             return true;
         }
 
